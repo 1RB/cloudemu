@@ -1,14 +1,12 @@
 package cache
 
 import (
-	"cmp"
 	"context"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/enginetest"
 	driver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -43,29 +41,35 @@ func TestCreateCacheUsesEngine(t *testing.T) {
 	}
 }
 
-// slowCacheEngine takes long enough to start a server for two creates to overlap.
-type slowCacheEngine struct{ recordingCacheEngine }
-
-func (*slowCacheEngine) Provision(context.Context, config.CacheProvisionRequest) (config.ProvisionResult, error) {
-	time.Sleep(50 * time.Millisecond)
-	return config.ProvisionResult{}, nil
-}
-
-// TestOverlappingCreatesOfOneName checks that only one of two creates wins when
-// their names differ in case alone.
+// TestOverlappingCreatesOfOneName starts a second create, whose name differs in
+// case alone, while the engine works on the first. Only the first succeeds.
 func TestOverlappingCreatesOfOneName(t *testing.T) {
-	m := New(config.NewOptions(config.WithCacheEngine(&slowCacheEngine{})))
-	names := []string{"red1", "RED1"}
-	errs := make([]error, len(names))
+	ctx := context.Background()
+	rec := &enginetest.Recorder{}
+	m := New(config.NewOptions(config.WithCacheEngine(rec.Cache())))
+	second := make(chan error, 1)
 
-	var wg sync.WaitGroup
-	for i, name := range names {
-		wg.Go(func() { _, errs[i] = m.CreateCache(context.Background(), driver.CacheConfig{Name: name}) })
+	create := func(name string) error {
+		_, err := m.CreateCache(ctx, driver.CacheConfig{Name: name})
+		return err
 	}
 
-	wg.Wait()
+	rec.During(t, "cache.Provision", func() error { return create("red1") }, func() error {
+		if release := m.engineOps.TryHoldKey("red1"); release != nil {
+			release()
+			return errors.New(errors.Internal, "the create does not hold its name")
+		}
 
-	if (errs[0] == nil) == (errs[1] == nil) || !errors.IsAlreadyExists(cmp.Or(errs[0], errs[1])) {
-		t.Errorf("creates = %v, want one success and one AlreadyExists", errs)
+		go func() { second <- create("RED1") }()
+
+		return nil
+	})
+
+	if err := <-second; !errors.IsAlreadyExists(err) {
+		t.Errorf("second create = %v, want AlreadyExists", err)
+	}
+
+	if n := rec.Count("cache.Provision"); n != 1 {
+		t.Errorf("the engine started %d servers, want 1", n)
 	}
 }
