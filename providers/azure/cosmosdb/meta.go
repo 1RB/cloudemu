@@ -14,7 +14,7 @@ import (
 )
 
 // Meta is the Cosmos resource state that sits beside the item tables:
-// databases, throughput offers, container and collection settings, RBAC role
+// databases, throughput offers, ARM tags, container and collection settings, RBAC role
 // definitions and assignments, and server-side scripts. Keys are the
 // account-qualified names the wire layer builds ("{account}/{db}" for a
 // database, "{account}/{db}/{coll}" for a container). It is part of the
@@ -32,6 +32,7 @@ type Meta struct {
 	databases      map[string]time.Time
 	containerTimes map[string]time.Time
 	offers         map[string]driver.CosmosOffer
+	tags           map[string]map[string]string
 	containers     map[string]driver.CosmosContainerSettings
 	mongo          map[string]driver.CosmosMongoCollectionSettings
 	roleDefs       map[string]map[string]driver.CosmosRoleDefinition
@@ -47,6 +48,7 @@ func NewMeta(clock config.Clock) *Meta {
 		databases:      make(map[string]time.Time),
 		containerTimes: make(map[string]time.Time),
 		offers:         make(map[string]driver.CosmosOffer),
+		tags:           make(map[string]map[string]string),
 		containers:     make(map[string]driver.CosmosContainerSettings),
 		mongo:          make(map[string]driver.CosmosMongoCollectionSettings),
 		roleDefs:       make(map[string]map[string]driver.CosmosRoleDefinition),
@@ -135,7 +137,7 @@ func (*Meta) CheckThroughput(o *driver.CosmosOffer) error {
 	return nil
 }
 
-// DeleteDatabase forgets a database and its own offer.
+// DeleteDatabase forgets a database, its own offer and its tags.
 func (s *Meta) DeleteDatabase(key string) {
 	account, name, _ := strings.Cut(key, "/")
 	defer s.reportDeleted(account, name, databaseTypes()...)
@@ -145,6 +147,7 @@ func (s *Meta) DeleteDatabase(key string) {
 
 	delete(s.databases, key)
 	delete(s.offers, key)
+	delete(s.tags, key)
 }
 
 // DatabaseKeys returns every recorded database key, sorted.
@@ -204,6 +207,27 @@ func (s *Meta) DeleteOffer(key string) {
 	s.mu.Lock()
 	delete(s.offers, key)
 	s.mu.Unlock()
+}
+
+// SetTags replaces the ARM tags of a database or container key.
+func (s *Meta) SetTags(key string, tags map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if len(tags) == 0 {
+		delete(s.tags, key)
+		return
+	}
+
+	s.tags[key] = maps.Clone(tags)
+}
+
+// Tags returns the ARM tags of a database or container key.
+func (s *Meta) Tags(key string) map[string]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return maps.Clone(s.tags[key])
 }
 
 // touchContainer records a write of a container or collection.
@@ -268,7 +292,7 @@ func (s *Meta) MongoSettings(table string) (driver.CosmosMongoCollectionSettings
 }
 
 // DeleteContainer forgets everything recorded for one container or
-// collection: settings, write time, offer and scripts.
+// collection: settings, write time, offer, tags and scripts.
 func (s *Meta) DeleteContainer(table string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -277,10 +301,11 @@ func (s *Meta) DeleteContainer(table string) {
 	delete(s.mongo, table)
 	delete(s.scripts, table)
 	delete(s.offers, table)
+	delete(s.tags, table)
 	delete(s.containerTimes, table)
 }
 
-// PurgeAccount forgets every database, container entry, offer and RBAC
+// PurgeAccount forgets every database, container entry, offer, tag and RBAC
 // record of a named account. The empty (default) account is never purged.
 func (s *Meta) PurgeAccount(account string) {
 	if account == "" {
@@ -297,6 +322,7 @@ func (s *Meta) PurgeAccount(account string) {
 	dropPrefixed(s.mongo, prefix)
 	dropPrefixed(s.scripts, prefix)
 	dropPrefixed(s.offers, prefix)
+	dropPrefixed(s.tags, prefix)
 	dropPrefixed(s.containerTimes, prefix)
 	delete(s.roleDefs, account)
 	delete(s.roleAssigns, account)
@@ -317,6 +343,7 @@ type metaSnapshot struct {
 	DatabaseTimes  map[string]time.Time                              `json:"databaseTimes,omitempty"`
 	ContainerTimes map[string]time.Time                              `json:"containerTimes,omitempty"`
 	Offers         map[string]driver.CosmosOffer                     `json:"offers,omitempty"`
+	Tags           map[string]map[string]string                      `json:"tags,omitempty"`
 	Containers     map[string]driver.CosmosContainerSettings         `json:"containers,omitempty"`
 	Mongo          map[string]driver.CosmosMongoCollectionSettings   `json:"mongo,omitempty"`
 	RoleDefs       map[string]map[string]driver.CosmosRoleDefinition `json:"roleDefinitions,omitempty"`
@@ -332,6 +359,7 @@ func (s *Meta) snapshot() *metaSnapshot {
 		DatabaseTimes:  maps.Clone(s.databases),
 		ContainerTimes: maps.Clone(s.containerTimes),
 		Offers:         maps.Clone(s.offers),
+		Tags:           cloneNested(s.tags),
 		Containers:     maps.Clone(s.containers),
 		Mongo:          maps.Clone(s.mongo),
 		RoleDefs:       cloneNested(s.roleDefs),
@@ -358,6 +386,7 @@ func (s *Meta) restore(snap *metaSnapshot) {
 
 		maps.Copy(fresh.containerTimes, snap.ContainerTimes)
 		maps.Copy(fresh.offers, snap.Offers)
+		maps.Copy(fresh.tags, cloneNested(snap.Tags))
 		maps.Copy(fresh.containers, snap.Containers)
 		maps.Copy(fresh.mongo, snap.Mongo)
 		maps.Copy(fresh.roleDefs, cloneNested(snap.RoleDefs))
@@ -371,6 +400,7 @@ func (s *Meta) restore(snap *metaSnapshot) {
 	s.databases = fresh.databases
 	s.containerTimes = fresh.containerTimes
 	s.offers = fresh.offers
+	s.tags = fresh.tags
 	s.containers = fresh.containers
 	s.mongo = fresh.mongo
 	s.roleDefs = fresh.roleDefs

@@ -329,6 +329,7 @@ func (a *ARMHandler) createOrUpdateContainer(
 	}
 
 	a.h.setContainerAttrs(table, &attrs)
+	a.h.db.Meta().SetTags(table, body.Tags)
 
 	if st, ok := offerFromOptions(body.Properties.Options); ok {
 		a.h.setOffer(table, st)
@@ -369,6 +370,7 @@ func (a *ARMHandler) renderContainer(
 		ID:   id,
 		Name: container,
 		Type: typeSQLContainer,
+		Tags: a.h.db.Meta().Tags(table),
 		Properties: &armSQLContainerGetProps{
 			Resource: &armSQLContainerGetResource{
 				ID:                       container,

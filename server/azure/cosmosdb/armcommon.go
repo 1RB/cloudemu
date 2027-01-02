@@ -151,6 +151,7 @@ func armCreateOrUpdateDatabase(
 
 	key := dbNS(rp.ResourceName, db)
 	h.db.Meta().PutDatabase(key)
+	h.db.Meta().SetTags(key, body.Tags)
 
 	// Shared (database-level) throughput, keyed by the database's dbNS: the same
 	// key the data plane's offer lookup derives, so it round-trips there too.
@@ -204,6 +205,7 @@ func armRenderDatabase(h *Handler, rp *azurearm.ResourcePath, db string, spec *a
 		ID:   id,
 		Name: db,
 		Type: spec.databaseType,
+		Tags: h.db.Meta().Tags(key),
 		Properties: &armDatabaseGetProps{
 			Resource: &armDatabaseGetResource{
 				ID:    db,

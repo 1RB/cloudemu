@@ -78,6 +78,9 @@ type CosmosMeta interface {
 	CheckThroughput(o *CosmosOffer) error
 	OfferKeys() []string
 
+	SetTags(key string, tags map[string]string)
+	Tags(key string) map[string]string
+
 	ContainerUpdatedAt(table string) time.Time
 	SetContainerSettings(table string, c CosmosContainerSettings)
 	ContainerSettings(table string) CosmosContainerSettings

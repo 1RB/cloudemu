@@ -209,6 +209,7 @@ func (m *MongoARMHandler) createOrUpdateCollection(
 		indexes:              res.Indexes,
 		analyticalStorageTTL: res.AnalyticalStorageTTL,
 	})
+	m.h.db.Meta().SetTags(table, body.Tags)
 
 	if st, ok := offerFromOptions(body.Properties.Options); ok {
 		m.h.setOffer(table, st)
@@ -253,6 +254,7 @@ func (m *MongoARMHandler) renderCollection(
 		ID:   id,
 		Name: coll,
 		Type: typeMongoCollection,
+		Tags: m.h.db.Meta().Tags(table),
 		Properties: &armMongoCollectionGetProps{
 			Resource: &armMongoCollectionGetResource{
 				ID:                   coll,

@@ -82,8 +82,8 @@ func TestScriptValidation(t *testing.T) {
 	}
 }
 
-// TestMetaSnapshotRoundTrip checks that databases, offers, container settings,
-// RBAC and scripts survive a provider snapshot and restore.
+// TestMetaSnapshotRoundTrip checks that databases, offers, tags, container
+// settings, RBAC and scripts survive a provider snapshot and restore.
 func TestMetaSnapshotRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
@@ -98,6 +98,7 @@ func TestMetaSnapshotRoundTrip(t *testing.T) {
 
 	meta.RegisterDatabase("acc1/db1")
 	meta.SetOffer("acc1/db1/c1", driver.CosmosOffer{Autoscale: true, AutoscaleMax: 4000})
+	meta.SetTags("acc1/db1/c1", map[string]string{"env": "dev"})
 	meta.SetContainerSettings("acc1/db1/c1", driver.CosmosContainerSettings{
 		DefaultTTL: &ttl, UniqueKeys: [][]string{{"/email"}}, IndexingPolicy: map[string]any{"indexingMode": "consistent"},
 		ConflictResolutionPolicy: conflict, ComputedProperties: computed, VectorEmbeddingPolicy: vector,
@@ -124,6 +125,7 @@ func TestMetaSnapshotRoundTrip(t *testing.T) {
 	offer, ok := got.Offer("acc1/db1/c1")
 	require.True(t, ok)
 	assert.Equal(t, int32(4000), offer.AutoscaleMax)
+	assert.Equal(t, map[string]string{"env": "dev"}, got.Tags("acc1/db1/c1"))
 
 	cs := got.ContainerSettings("acc1/db1/c1")
 	require.NotNil(t, cs.DefaultTTL)
@@ -166,6 +168,38 @@ func TestMetaPurgeAccount(t *testing.T) {
 	_, ok := s.Offer("acc10/db1")
 	assert.True(t, ok)
 	assert.Equal(t, []string{"acc10/db1"}, s.OfferKeys())
+}
+
+// TestMetaTags checks that tags are replaced whole, are not shared with the
+// caller, and go away with their database, container or account.
+func TestMetaTags(t *testing.T) {
+	s := newTestMock().Meta()
+	in := map[string]string{"env": "dev"}
+
+	for _, key := range []string{"acc1/db1", "acc1/db1/c1", "acc1/db2", "acc10/db1"} {
+		s.SetTags(key, in)
+	}
+
+	in["env"] = "changed"
+	s.Tags("acc1/db1")["env"] = "changed"
+	assert.Equal(t, map[string]string{"env": "dev"}, s.Tags("acc1/db1"))
+
+	s.SetTags("acc1/db1", map[string]string{"team": "a"})
+	assert.Equal(t, map[string]string{"team": "a"}, s.Tags("acc1/db1"))
+
+	s.SetTags("acc1/db1", nil)
+	assert.Empty(t, s.Tags("acc1/db1"))
+
+	s.SetTags("acc1/db1", map[string]string{"team": "a"})
+	s.DeleteDatabase("acc1/db1")
+	s.DeleteContainer("acc1/db1/c1")
+	s.PurgeAccount("acc1")
+
+	for _, key := range []string{"acc1/db1", "acc1/db1/c1", "acc1/db2"} {
+		assert.Empty(t, s.Tags(key), key)
+	}
+
+	assert.Equal(t, map[string]string{"env": "dev"}, s.Tags("acc10/db1"))
 }
 
 func TestOfferUpdatedAtUsesClock(t *testing.T) {

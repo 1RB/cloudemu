@@ -10505,6 +10505,12 @@
           },
           {
             "name": "SetOffer"
+          },
+          {
+            "name": "SetTags"
+          },
+          {
+            "name": "Tags"
           }
         ]
       },

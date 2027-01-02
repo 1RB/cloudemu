@@ -2151,6 +2151,8 @@ services/database/driver.CosmosMeta.RegisterDatabase(string) bool
 services/database/driver.CosmosMeta.SetContainerSettings(string, CosmosContainerSettings)
 services/database/driver.CosmosMeta.SetMongoSettings(string, CosmosMongoCollectionSettings)
 services/database/driver.CosmosMeta.SetOffer(string, CosmosOffer) CosmosOffer
+services/database/driver.CosmosMeta.SetTags(string, map[string]string)
+services/database/driver.CosmosMeta.Tags(string) map[string]string
 services/database/driver.Database.BatchGetItems(context.Context, string, []map[string]any) ([]map[string]any, error)
 services/database/driver.Database.BatchPutItems(context.Context, string, []map[string]any) error
 services/database/driver.Database.CreateIndex(context.Context, string, GSIConfig) (*IndexInfo, error)

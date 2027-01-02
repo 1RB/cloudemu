@@ -100,6 +100,8 @@ CosmosMeta is the Cosmos resource state beside the item tables: databases,
 - `SetContainerSettings`
 - `SetMongoSettings`
 - `SetOffer`
+- `SetTags`
+- `Tags`
 
 ### TableAttributes
 
